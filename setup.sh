@@ -28,12 +28,8 @@ npm ci
 echo "[3/5] Creating private credentials..."
 if [[ ! -f .env ]]; then
   MCP_TOKEN="$(openssl rand -hex 32)"
-  ADMIN_TOKEN="$(openssl rand -hex 32)"
   umask 077
-  {
-    printf 'MCP_TOKEN=%s\n' "$MCP_TOKEN"
-    printf 'ADMIN_TOKEN=%s\n' "$ADMIN_TOKEN"
-  } > .env
+  printf 'MCP_TOKEN=%s\n' "$MCP_TOKEN" > .env
   chmod 600 .env
   echo "Created .env with fresh random credentials."
 else
@@ -57,4 +53,4 @@ fi
 echo
 echo "Setup complete."
 echo "Start everything with: ./start.sh"
-echo "Approve requests in another Termux session with: ./approve.sh list"
+echo "Commands from authenticated Claude requests execute automatically."

@@ -11,13 +11,13 @@ The bridge runs on your phone. GitHub is only used to download and update the pr
 | `list_files` | List files inside the bridge workspace |
 | `read_file` | Read UTF-8 text files (up to 256 KB) |
 | `write_file` | Create or replace workspace text files (up to 256 KB) |
-| `run_command` | Request a shell command; requires local approval |
-| `start_process` | Start a persistent process; requires local approval |
+| `run_command` | Execute a shell command immediately |
+| `start_process` | Start a persistent process immediately |
 | `process_output` | Read persistent-process output and status |
-| `write_stdin` | Send input to a process; requires local approval |
-| `stop_process` | Stop a process; requires local approval |
+| `write_stdin` | Send input to a process immediately |
+| `stop_process` | Stop a process immediately |
 
-File tools are restricted to the bridge workspace. Shell commands run as the Termux app user, with that user's Android/Termux permissions. **This is not an operating-system sandbox.** Approval is a confirmation step, not a security boundary against malicious commands after approval.
+File tools are restricted to the bridge workspace. Shell commands run as the Termux app user, with that user's Android/Termux permissions. **This is not an operating-system sandbox.** All command and process tools execute immediately without local approval. Anyone who obtains your MCP token can potentially run arbitrary commands as your Termux app user. Use only on a device and network setup you control; never share the token.
 
 ## Requirements
 
@@ -34,15 +34,13 @@ Open Termux and run:
 ```bash
 pkg update -y
 pkg install -y git nodejs-lts openssl curl
-git clone https://github.com/OWNER/REPOSITORY.git termux-claude-bridge
-cd termux-claude-bridge
-chmod +x setup.sh start.sh approve.sh status.sh termux-boot/start-bridge
+git clone https://github.com/ndirella71-commits/claude-chat-as-code.git claude-chat-as-code
+cd claude-chat-as-code
+chmod +x setup.sh start.sh status.sh termux-boot/start-bridge
 ./setup.sh
 ```
 
-Replace `OWNER/REPOSITORY` with the actual public GitHub repository path.
-
-The setup script installs Node dependencies, creates a private `.env` containing two independent random 256-bit tokens, and creates the workspace/log directories. It preserves an existing `.env` during recovery.
+The setup script installs Node dependencies, creates a private `.env` containing a random 256-bit MCP token, and creates the workspace/log directories. It preserves an existing `.env` during recovery.
 
 ### Install Cloudflare Tunnel
 
@@ -87,27 +85,11 @@ In Claude, add a remote MCP/custom connector using:
 - **Authentication header:** `x-api-key`
 - **Header value:** the `MCP_TOKEN` value from your private `.env`
 
-Do not paste `ADMIN_TOKEN` into Claude. It is only for local approval operations.
+Keep `.env` private. There is no admin token or local approval interface in this version. Do not post tokens in issues, screenshots, logs, or chat.
 
-Keep `.env` private. Do not post tokens in issues, screenshots, logs, or chat.
+## Automatic execution mode
 
-## Approve commands locally
-
-Open a second Termux session (or split session) and run:
-
-```bash
-cd ~/termux-claude-bridge
-./approve.sh list
-./approve.sh approve REQUEST_ID
-```
-
-To reject:
-
-```bash
-./approve.sh reject REQUEST_ID
-```
-
-Each command, persistent process start, process input, and process stop request requires approval. Requests expire after two minutes.
+There is no approval queue, approve/reject CLI, or admin endpoint. Claude tool calls for shell commands and persistent-process control execute immediately after MCP authentication. Keep the MCP token secret and revoke/rotate it immediately if you suspect exposure.
 
 ## Check status and logs
 
@@ -118,7 +100,7 @@ tail -f logs/gateway.log
 tail -f logs/tunnel.log
 ```
 
-The gateway listens only on `127.0.0.1:3334` and forwards only `POST /mcp` to the MCP server. It does not forward `/admin` or `/health`.
+The gateway listens only on `127.0.0.1:3334` and forwards only `POST /mcp` to the MCP server. All other paths and methods return 404.
 
 ## Keep Android from killing Termux
 
@@ -137,7 +119,7 @@ Then:
 
 ```bash
 mkdir -p ~/.termux/boot
-cp ~/termux-claude-bridge/termux-boot/start-bridge ~/.termux/boot/99-claude-bridge
+cp ~/claude-chat-as-code/termux-boot/start-bridge ~/.termux/boot/99-claude-chat-as-code
 chmod +x ~/.termux/boot/99-claude-bridge
 ```
 
@@ -173,7 +155,7 @@ Local MCP test (requires the server running):
 npm run test:local
 ```
 
-Persistent process test (requires approval in another Termux session):
+Persistent process test:
 
 ```bash
 npm run test:process
@@ -190,30 +172,27 @@ node test-public-mcp.js
 ## Security notes
 
 - The MCP server and gateway bind to loopback (`127.0.0.1`).
-- The public gateway forwards only `POST /mcp`; admin and health routes are not exposed through it.
-- MCP and admin credentials are separate and compared using a timing-safe comparison.
-- Keep your `MCP_TOKEN` private. Anyone who obtains it can use the MCP tools exposed by your server.
-- Shell commands execute with the permissions of your Termux app user. Approval does not make arbitrary shell commands safe.
-- Do not run this on a device containing sensitive data unless you understand and accept the risks.
+- The public gateway forwards only `POST /mcp`; no admin endpoint exists.
+- MCP authentication uses a random token compared using a timing-safe comparison.
+- Keep your `MCP_TOKEN` private. Anyone who obtains it can invoke tools and run shell commands with your Termux app user's permissions.
+- Shell commands execute immediately, without local confirmation. This can delete files, expose data, install software, or change your device environment.
+- The workspace restriction applies to file tools, not shell commands. Shell commands can access anything the Termux app user can access.
+- Do not run this on a device containing sensitive data unless you understand and accept these risks.
 - This project is provided as-is. Review code before running it.
 
 ## Troubleshooting
 
-**`MCP_TOKEN missing or invalid` / `ADMIN_TOKEN missing or invalid`**
+**`MCP_TOKEN missing or invalid`**
 
-Run `./setup.sh`. Check that `.env` exists and has both tokens. Do not share the file.
+Run `./setup.sh`. Check that `.env` exists and contains `MCP_TOKEN`. Do not share the file.
 
 **Claude reports unauthorized / 401**
 
-Check the Claude connector URL ends with `/mcp`, the header is exactly `x-api-key`, and the value is your `MCP_TOKEN` (not `ADMIN_TOKEN`).
+Check the Claude connector URL ends with `/mcp`, the header is exactly `x-api-key`, and the value is your `MCP_TOKEN`.
 
 **Claude cannot connect**
 
 Check `./status.sh`, then inspect `logs/mcp.log`, `logs/gateway.log`, and `logs/tunnel.log`. Confirm the public tunnel URL is current. If it changed, update Claude's connector.
-
-**Approval requests do not appear**
-
-Run `./approve.sh list` from the project directory. Confirm the MCP server is running and that `.env` has not been replaced.
 
 **Processes stop when the screen turns off**
 
@@ -235,8 +214,7 @@ Cloudflare Quick Tunnel
 127.0.0.1:3333  MCP Server
   |-- MCP tools
   |-- workspace file access
-  |-- command/process approval queue
-  `-- local /admin endpoints (ADMIN_TOKEN; not forwarded)
+  `-- immediate command/process execution (MCP_TOKEN protected)
 ```
 
 ## Contributing

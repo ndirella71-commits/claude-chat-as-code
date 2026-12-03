@@ -6,7 +6,6 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "gateway": "node src/public-gateway.js",
-    "approve": "node --env-file=.env src/approve.js",
     "test:local": "node --env-file=.env test-mcp.js",
     "test:process": "node --env-file=.env test-process.js"
   },

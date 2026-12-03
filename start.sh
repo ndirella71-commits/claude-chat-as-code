@@ -68,7 +68,7 @@ echo
 echo "Termux Claude Bridge supervisor is running."
 echo "Local MCP: http://127.0.0.1:3333/mcp"
 echo "Public tunnel URL (if enabled): logs/tunnel.log"
-echo "Approval requests: ./approve.sh list"
+echo "Execution mode: automatic (no local approval queue)."
 echo "View logs: tail -f logs/mcp.log logs/gateway.log logs/tunnel.log"
 echo "Press Ctrl+C to stop supervised services."
 wait

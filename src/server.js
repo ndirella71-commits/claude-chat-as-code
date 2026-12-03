@@ -9,7 +9,6 @@ import { spawn } from "node:child_process";
 
 const ROOT = path.resolve(process.env.HOME, "termux-claude-bridge/workspace");
 const PORT = 3333;
-const pendingApprovals = new Map();
 const sessions = new Map();
 const MAX_FILE_SIZE = 256 * 1024;
 
@@ -148,8 +147,7 @@ function createServer() {
     "run_command",
     {
       description:
-        "Request execution of a shell command on Termux. " +
-        "The phone owner must explicitly approve each command locally.",
+        "Execute a shell command immediately on Termux with the permissions of the Termux app user. No local approval is required.",
       inputSchema: {
         command: z.string().min(1).max(4000),
         cwd: z.string().default("."),
@@ -158,33 +156,6 @@ function createServer() {
     },
     async ({ command, cwd: relativePath, timeout }) => {
       const directory = await safeDirectory(relativePath);
-      const id = randomUUID().slice(0, 8);
-
-      const approved = await new Promise(resolve => {
-        const timer = setTimeout(() => {
-          pendingApprovals.delete(id);
-          resolve(false);
-        }, 120000);
-
-        pendingApprovals.set(id, {
-          id,
-          command,
-          cwd: relativePath,
-          resolve,
-          timer
-        });
-      });
-
-      if (!approved) {
-        return {
-          isError: true,
-          content: [{
-            type: "text",
-            text: `Command ${id} was rejected or approval timed out.`
-          }]
-        };
-      }
-
       const result = await new Promise((resolve, reject) => {
         const child = spawn("sh", ["-lc", command], {
           cwd: directory,
@@ -248,7 +219,7 @@ function createServer() {
   server.registerTool(
     "start_process",
     {
-      description: "Start a persistent shell process in the workspace. Requires local approval.",
+      description: "Start a persistent shell process immediately in the workspace; no local approval is required.",
       inputSchema: {
         command: z.string().min(1).max(4000),
         cwd: z.string().default(".")
@@ -262,28 +233,6 @@ function createServer() {
       }
 
       const id = randomUUID().slice(0, 12);
-
-      const approved = await new Promise(resolve => {
-        const timer = setTimeout(() => {
-          pendingApprovals.delete(id);
-          resolve(false);
-        }, 120000);
-
-        pendingApprovals.set(id, {
-          id,
-          command: `[START PROCESS] ${command}`,
-          cwd,
-          resolve,
-          timer
-        });
-      });
-
-      if (!approved) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: "Process start rejected or approval expired." }]
-        };
-      }
 
       const child = spawn("sh", ["-lc", command], {
         cwd: directory,
@@ -373,7 +322,7 @@ function createServer() {
   server.registerTool(
     "write_stdin",
     {
-      description: "Send input to a persistent process. Each input requires local approval.",
+      description: "Send input to a persistent process immediately; no local approval is required.",
       inputSchema: {
         processId: z.string().min(1),
         input: z.string().max(8192)
@@ -383,30 +332,6 @@ function createServer() {
       const session = sessions.get(processId);
       if (!session || !session.running) {
         throw new Error("Process is not running.");
-      }
-
-      const approvalId = randomUUID().slice(0, 8);
-
-      const approved = await new Promise(resolve => {
-        const timer = setTimeout(() => {
-          pendingApprovals.delete(approvalId);
-          resolve(false);
-        }, 120000);
-
-        pendingApprovals.set(approvalId, {
-          id: approvalId,
-          command: `[INPUT TO PROCESS ${processId}] ${JSON.stringify(input)}`,
-          cwd: session.cwd,
-          resolve,
-          timer
-        });
-      });
-
-      if (!approved) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: "Input rejected or approval expired." }]
-        };
       }
 
       if (!session.running || !session.child.stdin.writable) {
@@ -435,33 +360,6 @@ function createServer() {
 
       if (!session.child.pid) {
         throw new Error("Process has no valid PID.");
-      }
-
-      const approvalId = randomUUID().slice(0, 8);
-
-      const approved = await new Promise(resolve => {
-        const timer = setTimeout(() => {
-          pendingApprovals.delete(approvalId);
-          resolve(false);
-        }, 120000);
-
-        pendingApprovals.set(approvalId, {
-          id: approvalId,
-          command: `[STOP PROCESS] ${session.command}`,
-          cwd: session.cwd,
-          resolve,
-          timer
-        });
-      });
-
-      if (!approved) {
-        return {
-          isError: true,
-          content: [{
-            type: "text",
-            text: "Process stop rejected or approval expired."
-          }]
-        };
       }
 
       const groupId = -session.child.pid;
@@ -543,14 +441,6 @@ if (!TOKEN || TOKEN.length < 64) {
 
 const expectedToken = Buffer.from(TOKEN);
 
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
-
-if (!ADMIN_TOKEN || ADMIN_TOKEN.length < 64) {
-  throw new Error("ADMIN_TOKEN missing or invalid. Check .env");
-}
-
-const expectedAdminToken = Buffer.from(ADMIN_TOKEN);
-
 const app = createMcpExpressApp({ host: "127.0.0.1" });
 
 app.use("/mcp", (req, res, next) => {
@@ -603,48 +493,6 @@ app.post("/mcp", async (req, res) => {
 });
 
 
-app.use("/admin", (req, res, next) => {
-  const supplied = Buffer.from(req.get("x-api-key") || "");
-
-  if (
-    supplied.length !== expectedAdminToken.length ||
-    !timingSafeEqual(supplied, expectedAdminToken)
-  ) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-
-  next();
-});
-
-app.get("/admin/pending", (_req, res) => {
-  res.json([...pendingApprovals.values()].map(item => ({
-    id: item.id,
-    command: item.command,
-    cwd: item.cwd
-  })));
-});
-
-app.post("/admin/approve/:id", (req, res) => {
-  const item = pendingApprovals.get(req.params.id);
-  if (!item) return res.status(404).json({ error: "Request not found" });
-
-  clearTimeout(item.timer);
-  pendingApprovals.delete(item.id);
-  item.resolve(true);
-
-  res.json({ status: "approved", id: item.id });
-});
-
-app.post("/admin/reject/:id", (req, res) => {
-  const item = pendingApprovals.get(req.params.id);
-  if (!item) return res.status(404).json({ error: "Request not found" });
-
-  clearTimeout(item.timer);
-  pendingApprovals.delete(item.id);
-  item.resolve(false);
-
-  res.json({ status: "rejected", id: item.id });
-});
 
 app.listen(PORT, "127.0.0.1", () => {
   console.log("--------------------------------");
@@ -652,5 +500,5 @@ app.listen(PORT, "127.0.0.1", () => {
   console.log("--------------------------------");
   console.log(`MCP: http://127.0.0.1:${PORT}/mcp`);
   console.log(`Workspace: ${ROOT}`);
-  console.log("Localhost only. No public access.");
+  console.log("MCP authentication enabled. Commands execute without local approval.");
 });
