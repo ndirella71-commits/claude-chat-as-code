@@ -1,0 +1,5 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -Eeuo pipefail
+termux-wake-lock
+cd "$HOME/termux-claude-bridge"
+nohup ./start.sh >> logs/boot.log 2>&1 &

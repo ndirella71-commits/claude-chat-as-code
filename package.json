@@ -1,0 +1,18 @@
+{
+  "name": "termux-claude-bridge",
+  "version": "1.0.0",
+  "description": "Connect Claude to your own Android Termux environment through an authenticated MCP server.",
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file=.env src/server.js",
+    "gateway": "node src/public-gateway.js",
+    "approve": "node --env-file=.env src/approve.js",
+    "test:local": "node --env-file=.env test-mcp.js",
+    "test:process": "node --env-file=.env test-process.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  }
+}
